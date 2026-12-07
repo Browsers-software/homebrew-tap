@@ -1,79 +1,42 @@
-name: Update cask
+# brew tap-new uses this file to generate an autobump workflow for the new tap
+name: brew bump
+
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/update-cask.yml
   schedule:
-    - cron: '0 12 * * *'
+    - cron: "0 12 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
+
+defaults:
+  run:
+    shell: bash -xeuo pipefail {0}
+
 jobs:
-  update-cask:
-    runs-on: macos-15
+  autobump:
+    if: startsWith(github.event.repository.name, 'homebrew-') && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      - name: Check out repository code
-        uses: actions/checkout@v6
-      - name: Check for new app version
-        run: |
-          # Install current version
-          # Non-fatal: a broken cask must not block its own repair
-          brew install --cask browsers-software/tap/browsers || echo "::warning::Installing current cask failed; continuing"
-          #brew install --cask Casks/browsers.rb
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
 
-          # [
-          #  {
-          #    "cask": "browsers-software/tap/browsers",
-          #    "version": {
-          #      "current": "0.3.5",
-          #      "latest": "0.3.6",
-          #      "outdated": true,
-          #      "newer_than_upstream": false
-          #    }
-          #  }
-          # ]
-          # Find latest version
-          newer_version="$(brew livecheck --cask --quiet --newer-only --full-name --json --tap Browsers-software/tap Browsers-software/tap/browsers | jq -r '.[0].version.latest')"
+      - name: Set up git
+        id: git_setup
+        uses: Homebrew/actions/git-user-config@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
 
-          if [[ $newer_version = null ]]; then
-            echo "Already latest. Not updating"
-          else
-            # Pass version to next step, 
-            # see https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions#setting-an-environment-variable
-            echo "new_version=$newer_version" >> "$GITHUB_ENV"
-          fi
-        shell: bash
-      - name: "Fetch sha256 of the new app package"
-        if: env.new_version
-        shell: bash
-        run: |
-          latest_version="${{ env.new_version }}"
-          # Store sha256
-          curl -fLsS "https://github.com/Browsers-software/browsers/releases/download/${latest_version}/browsers_mac.tar.gz.sha256" -o file.sha256
-          latest_sha256=$(head -n 1 file.sha256 | awk '{print $1}')
-          if [[ ! "$latest_sha256" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "::error::Invalid sha256 for ${latest_version}: '$latest_sha256'"
-            exit 1
-          fi
-          echo "new_sha256=$latest_sha256" >> "$GITHUB_ENV"
-      - name: "Update local cask file to ${{ env.new_version }}"
-        if: env.new_version
-        run: |
-          latest_version="${{ env.new_version }}"
-          latest_sha256="${{ env.new_sha256 }}"
-          
-          # Update version and sha256 in mac file
-          sed -i'' -E "s/version \".*\"/version \"$latest_version\"/g" Casks/browsers.rb
-          sed -i'' -E "s/sha256 \".*\"/sha256 \"$latest_sha256\"/g" Casks/browsers.rb
-          
-          cat Casks/browsers.rb
-        shell: bash
-      - name: "Push new version ${{ env.new_version }}"
-        if: env.new_version
-        run: |
-          git config --global user.name 'release-bot'
-          git config --global user.email 'github-actions@github.com'
-          git add Casks/browsers.rb
-          git --no-pager diff --staged
-          git commit -m "Update version to ${{ env.new_version }}"
-          git --no-pager diff HEAD^
-          git push
-        shell: bash
+      - name: Bump formulae and casks
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_GIT_COMMITTER_NAME: ${{ steps.git_setup.outputs.name }}
+          HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+        run: brew bump --no-fork --open-pr --casks --bump-synced --tap="$TAP_NAME"
