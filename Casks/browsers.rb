@@ -2,8 +2,8 @@
 # frozen_string_literal: true
 
 cask "browsers" do
-  version "1.0.4"
-  sha256 "677e83c9d5a11a5ada70a9225163e4b8758b86fcef8d192f84d78e6737d04a57"
+  version "1.0.5"
+  sha256 "17520690866205dc522e5485a43afcc82c8f4d73292ffeede926769046da1ea3"
 
   url "https://github.com/Browsers-software/browsers/releases/download/#{version}/browsers_mac.tar.gz"
   name "Browsers"
